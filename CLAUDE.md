@@ -31,9 +31,9 @@ Read `AGENTS.md` before changing the model (`Model.h`, the shaders in
   `ffmpeg … -f rawvideo -pix_fmt rgba - | ./build/totest --pipe --size 1920x1080 [--script cues.txt] | ffmpeg …`
 
 ## Verify
-- Everything: `tools/verify.sh` (fresh universal build + glslc + the offline checks +
-  every rendered check at 320x180 AND 1280x720 + the --pipe contract + the sweep + the
-  bundle, ~5 min)
+- Everything: `tools/verify.sh` (fresh universal build + glslc + the 3 offline checks +
+  the 8 rendered checks at 320x180 AND 1280x720 + the --pipe contract + the sweep + the
+  bundle and oxbow + the Arena presets, ~5 min; ends "all checks passed")
 - A ramp copied n times is the tone curve composed n times: `./build/totest --fixedpoint`
 - A solid's field against the strip closed form; a 1-px line prints full: `./build/totest --fringe`
 - The drum's repeats are one circumference apart: `./build/totest --drum`
@@ -42,7 +42,19 @@ Read `AGENTS.md` before changing the model (`Model.h`, the shaders in
 - Grey paper comes out white; a patch lands at T( patch / paper ): `./build/totest --ae`
 - The checks can fail: `./build/totest --negative`; one perturbation verbosely:
   `./build/totest --fringe --perturb 1` (bits in `Model.h`)
-- No GL (what CI runs first): `./build/totest --offline` = `--laws --names`
+- The host's GL state (rendered, v0.1.1): `./build/totest --glstate`: a dirty host
+  (program, VAO, array buffer, read FBO, clear colour, pixel-store alignment, textures on
+  units 0-3, unit 3 active, depth test on; in turn an additive blend, a scissor, both faces
+  culled) through InitGL and two frames: every item handed back, the picture the clean
+  host's float for float. 8 assertions
+- The first constructor (no GL, v0.1.1): `./build/totest --construct`: under 1000 µs and
+  no log folder, then the first line logged makes the folder after the build line, under a
+  plain folder and a quoted one. It re-runs itself as a hidden `--construct-probe DIR` in a
+  child process, so the timed constructor is the process's first (the first is the expensive
+  one). 6 assertions
+- No GL (what CI runs first): `./build/totest --offline` = `--laws --names`. `--construct`
+  is kept out of it on purpose: its timing budget could flake on a shared CI runner;
+  verify.sh runs it
 - Every rendered check takes `--size WxH`; CI runs them at 320x180 with `--allow-no-gl`
 - Shaders through glslc: `tools/check-shaders.sh build/totest`
 - No dead controls: `python3 tools/sweep.py` (`--size WxH`, `--jobs N`)
@@ -53,6 +65,27 @@ Read `AGENTS.md` before changing the model (`Model.h`, the shaders in
   (in verify.sh). The demo's CPU half (`demo/plugin.js`) is a hand port; only a reader checks it.
 - Deploy the demo: `cf-run npx wrangler deploy` from the repo root (a push to main also deploys it);
   verify by content: `curl -s 'https://toner-demo.stoatworks-labs.com/?cb=1' | grep -o '<title>[^<]*'`
+- The Arena presets are current: verify.sh's "Arena presets" step runs the kit's
+  `arena_presets.py build . --check` (kit path overridable with `ARENA_PRESETS_KIT`;
+  skipped loudly without the backend checkout)
+
+## Arena presets
+- SW Toner (`presets/arena/Video Effects/SW Toner/`) has six, all Arena-only (there is
+  no Preset control): Zine, Hollow Solids, Toner Low, Photocopied Photo, Goldenrod Flyer,
+  Clean Copy. Ledger `TO01` (`arena_presets_embed(toner_core … TO01)`).
+- **`presets/arena.json` is hand-written.** Edit it, then
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`
+  for `presets/arena/**.xml`, compiled in by `cmake/ArenaPresets.cmake`. Commit both:
+  the build only embeds the XML. Choices (Paper) are by option NAME, looked up in
+  `presets/arena-schema.json`.
+- `keep`: Direction (framing, not a look), Mix, Opacity. The About block is never carried.
+- `presets/arena-schema.json` is `arena_presets.py harvest <worktree>` against a
+  running Arena; redo it when a control changes. `check` and `shots` need Arena
+  restarted on the new build (it reads the preset folder once, at startup).
+- `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are vendored by the
+  kit's `sync.sh`; edit the master. The constructor calls `installBundled`, which
+  writes only inside Arena/Avenue, once per process, and never deletes: keep preset
+  names stable once shipped.
 
 ## Notes
 - **The shaders ARE the copier.** Each stage lives once, in GLSL (`Shaders.cpp`); the
@@ -61,7 +94,21 @@ Read `AGENTS.md` before changing the model (`Model.h`, the shaders in
   the model from `Model.h`'s description and holds the shaders to it.
 - **Nothing carries across frames** and there is no clock (`SetTimeSupported(false)`):
   each generation's skew and the drum's defects are seeded by index. A frame is the
-  same picture every time, so there is no resize check to run.
+  same picture every time, so there is no resize check to run, and Resolume's repeat
+  draws of one frame (preview, output, thumbnails) are byte-identical: no repeat guard.
+- **`HostGLState` (`GLState.h`)** is the first object in InitGL and ProcessOpenGL: it
+  saves the program, active unit, units 0 and 1, VAO, array buffer, draw and read FBOs,
+  viewport, clear colour and blend/depth/cull/scissor, switches those four off for the
+  passes, and puts it all back on every return. Every `ffglex::Scoped*` resets its
+  binding to 0 rather than restoring it, and `PassBuffer::Clear` leaves the clear colour
+  at transparent black. Declare it before any `Scoped*` so it has the last word.
+- **Unit 0 is made active first.** `PassBuffer::Ensure`'s scoped texture binding acts
+  on whatever unit the host left active (unit 3 in `--glstate`), so `HostGLState`
+  selects unit 0 before anything binds; only units 0 and 1 are ever touched.
+- **`diag::init` touches no disk.** The constructor still calls it, but it only turns
+  logging on: the folder (mkdir(2) one level at a time, never a shell), the file and
+  the build line wait for the first line logged, which is InitGL's. A constructor-timing
+  check must run in a fresh process, because the first constructor is the expensive one.
 - **Every read is `texelFetch` at integer coordinates.** The placement does its own
   bilinear from four fetches, so an identity placement (Zoom 0.5, Skew 0) passes the
   page through exactly — which is what lets the tone-curve checks see the curve alone.
@@ -95,14 +142,19 @@ Read `AGENTS.md` before changing the model (`Model.h`, the shaders in
   defect table go in with `glUniform1fv`/`glUniform1iv` under the pass's shader binding.
 - macOS build must be universal. Verify with `lipo`, never the build log.
 - FFGL id is `TO01`, display name `SW Toner`.
+- Public at https://github.com/stoatworks-labs/toner, released v0.1.0 (2026-09-24);
+  v0.1.1 next (the Arena presets, the quiet constructor, `HostGLState`).
 
 ## Not done yet
-- **Never loaded into Resolume on macOS.** Everything numeric is measured offline on
-  macOS, plus an `oxbow` load. Footage seen only through `--pipe` (Resolume's demo
-  clips, the project video), judged by eye.
+- **In Resolume on macOS, only driven through REST**: v0.1.1 loaded in Arena 7.29, all
+  six presets listed and recalled exactly (`arena_presets.py check`) and drawn as stills
+  (`shots`), never checked moving. Everything numeric is measured offline on macOS, plus
+  an `oxbow` load. Footage seen only through `--pipe` (Resolume's demo clips, the project
+  video), judged by eye.
 - On Windows the v0.1.0 DLL ran in Arena 7.27.1 on win-lab (software rendering) through
   the fleet gate: 9/9, all 18 controls moving; the verdict is in AGENTS.md and the README.
-- No OpenFX port, no factory presets, no audio input.
+  v0.1.1 on Windows: WINDOWS_PENDING.
+- No OpenFX port, no Preset control (the six presets are Arena-only), no audio input.
 - `StoatworksAbout.h` and `ATTRIBUTIONS.md` are GENERATED by the backend's sync scripts;
   do not hand-edit them. The user guide is `docs/USER-GUIDE.md`, rendered to the site and
   `docs/USER-GUIDE.pdf` by the website's `build_guides.py`.
@@ -110,6 +162,8 @@ Read `AGENTS.md` before changing the model (`Model.h`, the shaders in
 ## Diagnostics
 
 `source/Diag.{h,cpp}` — log file only, no crash handler (this runs inside Resolume).
+The folder and file appear with the first line logged (InitGL's, or inside Resolume the
+preset installer's, which can come first), never at load. `logPath()` is empty until then.
 
     ~/Library/Logs/toner/toner.YYYY-MM-DD.log        (macOS)
     %LOCALAPPDATA%\toner\logs\toner.YYYY-MM-DD.log   (Windows)

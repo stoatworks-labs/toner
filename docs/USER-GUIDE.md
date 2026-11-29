@@ -21,7 +21,7 @@ the defaults, because the defaults on a synthetic card show a clean threshold. N
 drawn as an outline: every rim is where the fringe field of a charged area is strong enough to
 develop, and every hollow is where it isn't.*
 
-> **Before you rely on this:** released at **v0.1.0**, and still early days. The copier is
+> **Before you rely on this:** this is **v0.1.1**, and it's still early days. The copier is
 > measured rather than asserted, by a harness that drives the real plugin class and reads each
 > claim back out of the picture it made, at two rasters: a grey ramp copied n times matches the
 > stated tone curve composed n times, column for column, with two plateaus and a transition that
@@ -32,10 +32,11 @@ develop, and every hollow is where it isn't.*
 > follows the depletion–recovery closed form; a line has turned by the sum of the seeded skews
 > after 2, 5 and 8 generations; grey paper comes out exactly white at full suppression and a
 > grey patch lands where the tone curve says; and six faults put in on purpose are shown to make
-> those checks fail. All 17 controls are shown to change the picture. It has **never been loaded
-> into Resolume on macOS**: the one host it's run in is the fleet's own test host, `oxbow`, for
-> 120 frames.
-> On Windows, in Resolume Arena 7.27.1 (win-lab, Mesa llvmpipe, no GPU, 2026-09-24): a build of v0.1.0 loads from Extra Effects, registers as `SW Toner` / `TO01` / effect, all 23 host controls match the declaration, it renders and Arena's log stays clean: 9 of the fleet gate's 9 checks, with all 18 controls moving the picture (the plugin's 17 and Resolume's own Opacity), four of them under a precondition (Screen and Screen Angle in Photo Mode, Circumference with Drum Marks up, Direction with Toner Supply down). Software rendering says nothing about a GPU or about speed.
+> those checks fail. All 17 controls are shown to change the picture. On macOS, Resolume has
+> only driven v0.1.1 through Arena's REST API: it loads in Arena 7.29, and its six presets are
+> listed, each recalls exactly, and each was drawn there as a still on a test picture, never
+> watched moving. The fleet's own test host, `oxbow`, has run it for 120 frames.
+> On Windows, in Resolume Arena 7.27.1 (win-lab, Mesa llvmpipe, no GPU, 2026-09-24): a build of v0.1.0 loads from Extra Effects, registers as `SW Toner` / `TO01` / effect, all 23 host controls match the declaration, it renders and Arena's log stays clean: 9 of the fleet gate's 9 checks, with all 18 controls moving the picture (the plugin's 17 and Resolume's own Opacity), four of them under a precondition (Screen and Screen Angle in Photo Mode, Circumference with Drum Marks up, Direction with Toner Supply down). Software rendering says nothing about a GPU or about speed. v0.1.1 on Windows: WINDOWS_PENDING.
 > Try it on a spare layer before you put it in a show.
 >
 > This codebase was created with AI assistance, directed and reviewed by a human author.
@@ -100,6 +101,12 @@ toner. Resolume's bundled demo clips are bright shapes on black, so at the defau
 them comes out as a **black page with the shapes cut out in paper**, with a rim of toner edging
 the greys. That's the copier doing its job on a dark original. For a white page with black marks,
 give it a bright original: footage on a light ground, or an invert effect ahead of this one.
+
+The same goes for a keyed clip. The copier reads the clip's luma and ignores its alpha, and in the
+premultiplied picture an FFGL effect is handed, that luma is the clip over black. So **a keyed
+clip's transparent areas read as black and print as toner.** That's a design choice, not a bug:
+the copier copies what's on the platen, and the page it puts out is always opaque. For paper
+there instead, give it an opaque original with white behind the key.
 
 Then:
 
@@ -215,9 +222,9 @@ at exactly one circumference down the process direction, so a mark stands in a c
 page.
 
 **Circumference:** the drum's circumference as a fraction of the page, **0.1 to 1**, as
-0.1 + 0.9v; **0.25 by default**, a quarter of the page, so every mark appears four times down
-it. A shorter drum repeats more often. It's a fraction of the page rather than pixels, so the
-pattern is the same at every raster.
+0.1 + 0.9v; **0.25 by default**, which is 0.1 + 0.9 × 0.25 = 0.325 of the page, so every mark
+appears about three times down it. A shorter drum repeats more often. It's a fraction of the
+page rather than pixels, so the pattern is the same at every raster.
 
 **Direction:** the process direction, **Down, Up, Right, Left**; Down by default. Which way
 the page goes through the machine: the direction starvation runs down and the drum's marks
@@ -226,6 +233,43 @@ repeat along. Turn it round and a page that ran out at the bottom runs out at th
 **Mix:** the page against the untouched clip, 0 to 1; **1 by default**. Zero is the clip as it
 arrived, alpha and all. The page itself is opaque (a copier outputs a sheet, whatever the alpha
 of what was on the platen), and Mix fades the whole RGBA back to the source.
+
+---
+
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu, the dropdown at the top of the effect's panel, has six
+presets for SW Toner. Toner has no Preset control of its own, so all six are Arena-only:
+
+- **Zine**: six generations, Contrast and Skew up, heavy drum marks. Every grey gone and the
+  copies drifted: the zine look. At Generations 6 it costs about 8 ms a frame at 1080p.
+- **Hollow Solids**: four generations with Solid Fill at 0.35, just below the window's top, so
+  every wide solid goes hollow to a rim of toner round a paper centre while thin lines print
+  full. Most of a dark page goes to paper. It was tuned on a bright-on-black card, where 0.25
+  printed almost nothing.
+- **Toner Low**: Toner Supply down to 0.65 (with Solid Fill a little up, at 0.6), so the
+  developer runs short and the page runs out part-way, abruptly. It shows on a dark, heavy page
+  such as Resolume's bright-on-black clips, and barely on a light one, which never uses enough
+  toner to run short.
+- **Photocopied Photo**: Photo Mode on, with a coarser screen (8 px a cell) on Newsprint, three
+  generations and Bg Suppression up: a photograph's halftone re-screened every copy, beating
+  against itself.
+- **Goldenrod Flyer**: five generations on Goldenrod paper, Contrast and Skew up, with longer
+  drum repeats (Circumference 0.4, about twice down the page) and more marks.
+- **Clean Copy**: one generation, low contrast, Solid Fill and Toner Supply full, light drum
+  marks, on Cream. A first copy off a good machine, with some grey left in it.
+
+`presets/arena.json`, in the source, has the exact names and values; the Machine, Development,
+Photo and Page sections above say what each value does.
+
+There's nothing to install. The first time Arena or Avenue loads Toner, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Toner/` (Avenue's own folders in Avenue)
+before Resolume reads that folder, so they're there on the first launch. Loaded anywhere but
+Resolume, it writes nothing. They leave **Direction** (which way the page runs through the
+machine: framing rather than a look), **Mix** and Arena's own Opacity alone. Toner only replaces
+a preset it wrote and you haven't changed: edit one and yours stays, delete one and it stays
+gone. Delete the whole `SW Toner` folder to get them all back, or set the environment variable
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
 
 ---
 
@@ -239,7 +283,14 @@ computed on the CPU in double once a frame and handed over as float uniforms, an
 the GPU is a `texelFetch` at an integer coordinate (the placement does its own bilinear from four
 fetches), so an identity placement passes the page through exactly. Nothing carries across
 frames and there's no clock: each generation's skew and the drum's defects are seeded by index,
-so a frame is the same picture every time.
+so a frame is the same picture every time. Resolume draws each frame more than once, for its
+preview, its output and its thumbnails, and every one of those draws is the same picture, byte
+for byte.
+
+From v0.1.1 the plugin sets its own drawing state for its passes and hands Resolume's back
+exactly as it found it, so a host that leaves blending, a scissor or face culling switched on no
+longer changes the picture. On a host that hands over FFGL's default state, as Resolume is
+expected to, nothing visible changes.
 
 The field is the image-charge result for a charged strip over a grounded plane, as Cauchy
 kernels at the development gap and at the gap plus twice the photoconductor's thickness, with a
@@ -264,7 +315,8 @@ Measured by the offline harness on an M4 Max, best of three runs of 60 frames af
 **The cap of eight generations keeps 1080p real-time.** At 4K five generations don't fit a
 60 fps frame, and about three do by interpolation (roughly 13 ms; not timed). Each generation is
 eleven passes, and the two 33-tap field passes are most of the cost, so the price is linear in
-Generations. Nothing was timed inside Resolume, and nothing was timed on Windows.
+Generations. Re-timed for v0.1.1 at Generations 8: 10.5 ms at 1080p and 34.5 ms at 4K,
+unchanged. Nothing was timed inside Resolume, and nothing was timed on Windows.
 
 ---
 
@@ -275,9 +327,9 @@ toner. That's the right answer for a dark clip. For a white page, give it a brig
 an invert effect ahead of this one.
 
 **Everything has gone white, or nearly.** Solid Fill is below the window's top, so every solid
-hollowed away over the generations; raise it above 0.4 at the default Contrast. Or Toner Supply
-is low and the page has run out: raise it, or lower Generations so the cut has fewer copies to
-sharpen in.
+hollowed away over the generations (the Hollow Solids preset does this on purpose); raise it
+above 0.4 at the default Contrast. Or Toner Supply is low and the page has run out: raise it, or
+lower Generations so the cut has fewer copies to sharpen in.
 
 **A hard band across the page, black one side and paper the other.** Toner starvation through
 the copy loop. That's the machine; raise Toner Supply or Recovery to move the cut, or Direction
@@ -296,6 +348,12 @@ re-screened each copy; a coarser Screen shows it clearly, a finer one hides it.
 
 **The page is tinted.** Paper isn't White.
 
+**A keyed clip prints a black page round the subject.** Its transparent areas read as black, and
+black is toner. See Start here.
+
+**Resolume stalls for a moment when you add the effect.** From v0.1.1 it shouldn't: creating the
+effect used to start a shell command, a few milliseconds' work, and now takes microseconds.
+
 **SW Toner isn't in the effects browser.** Check the folder under Installing, and that
 Resolume was restarted.
 
@@ -308,15 +366,20 @@ Windows  %LOCALAPPDATA%\toner\logs\toner.YYYY-MM-DD.log
 ```
 
 It records the GL vendor, renderer and version at load, which shader failed if one did, and a
-buffer that couldn't be allocated.
+buffer that couldn't be allocated. From v0.1.1 the folder and the file are made with the first
+line logged, when the plugin first sets up its graphics, not when Resolume creates it, and on
+macOS an apostrophe in your home folder's name no longer stops the log being written.
 
 ---
 
 ## Known limits
 
-- **Never loaded into Resolume on macOS**, and nothing has driven the controls in a host there.
-  Whether eight generations at 1080p leave the composition room for anything else is untested.
-  On Windows, see the note at the top of this guide.
+- **In Resolume, only driven through Arena's REST API.** On macOS, v0.1.1 loads in Arena 7.29
+  and its six presets are listed, recalled exactly and drawn as stills on a test picture; nobody
+  has watched it moving in Arena's window. Whether eight generations at 1080p leave the
+  composition room for anything else is untested. The v0.1.1 fixes are proven by the harness,
+  not in Resolume. On Windows, see the note at the top of this guide.
+  v0.1.1 on Windows: WINDOWS_PENDING.
 - **The field is a separable product of strip closed forms**, not the radial field of a point
   charge. It's exact for infinite strips and at the centre of any rectangle; off-axis near a
   small mark its shape differs from the radial one, and at a larger gap it once put a ring of
@@ -337,7 +400,8 @@ buffer that couldn't be allocated.
   demo clips: none flooded and none blanked at the defaults. Nothing on footage is measured.
 - **Not verified at 4K**, only benchmarked there.
 - **Only ever run on an Apple M4 Max**, although the macOS build contains an Intel slice.
-- **No presets, no audio input** and no OpenFX version.
+- **No Preset control, no audio input** and no OpenFX version. The six presets are only in
+  Resolume's own menu.
 - **There's a browser demo** at [toner-demo.stoatworks-labs.com](https://toner-demo.stoatworks-labs.com).
   It runs the plugin's own shaders in WebGL2 over a hand port of the per-frame coefficients; it's
   a port to a web page, not the plugin, and the page lists what it doesn't reproduce.

@@ -20,6 +20,11 @@ the verify script, the `--pipe` contract, the negative-control pattern, `--offli
 and the GL-less CI; rosette for the halftone's spot-function thinking; tinsel for
 `PassBuffer` and the trap list; graticule for the notes and the provisional About.
 
+**v0.1.1** adds Arena-native presets (six, below) and the fixes under "Resolume's
+habits, found for v0.1.1" in the traps: a constructor that no longer runs a shell, and
+`HostGLState`. Nothing in the picture changed. On macOS Resolume has only driven it
+through its REST API (the presets); v0.1.1 on Windows: WINDOWS_PENDING.
+
 ---
 
 ## The one idea
@@ -86,8 +91,12 @@ stable fixed points at 0 and 1 and an unstable one at mid-grey, and:
 | `source/Controls.{h,cpp}` | Every slider to its physical unit. |
 | `source/Shaders.{h,cpp}` | Twelve fragment shaders and the vertex shader. **The shaders are the copier.** |
 | `source/Toner.{h,cpp}` | The plugin: parameters, buffers, the coefficients in double, eleven passes a generation, the test hook. |
+| `source/GLState.h` | `HostGLState` (v0.1.1): the host's GL state saved on entry to InitGL and ProcessOpenGL and put back on every return (program, active unit, units 0 and 1, VAO, array buffer, draw and read framebuffers, viewport, clear colour, blend/depth/cull/scissor); those four capabilities off and unit 0 active for the passes meanwhile. |
+| `source/ArenaPresets.{h,cpp}` | The fleet kit's installer, vendored: Resolume's preset folder, once per process, only inside Arena or Avenue. |
+| `presets/arena.json` | The six Arena presets, written by hand (there is no Preset control to generate them from). |
+| `presets/arena/` | The preset XML, built by the kit from `arena.json`, committed, compiled in by `cmake/ArenaPresets.cmake` (`arena_presets_embed(toner_core … TO01)`). |
 | `source/PassBuffer.*` | tinsel's FFGLFBO with the leak fixed. |
-| `source/Diag.{h,cpp}` | A log file, for the shader that will not compile. |
+| `source/Diag.{h,cpp}` | A log file, for the shader that will not compile. From v0.1.1 `init()` only turns logging on: the folder (mkdir(2), never a shell), the file and the build line are made by the first line logged, InitGL's. |
 | `tools/totest/` | The offline harness: renders, measures, benchmarks, pipes, dumps shaders. |
 | `tools/check-shaders.sh` | glslc on the dumped shaders; verify.sh and CI both call it. |
 | `tools/sweep.py` | No control is silently dead. |
@@ -129,6 +138,10 @@ opposite of tranche three's flood and just as unusable. Above the top (the defau
 now 0.5) pure black holds and the clips came out as black pages with the bright
 shapes cut out in paper, which is the look. So Solid Fill is not a subtle control:
 across the window's top it decides whether the page keeps its solids at all.
+The Hollow Solids preset (v0.1.1) sits at 0.35 on purpose, four generations: the
+interiors go to paper and only the fringe rims print. On a clip with plenty of edges
+(the fleet's bright-on-black test card) that is a clean outline drawing; at 0.25 the
+same card came out almost blank, and a clip with few edges still will.
 
 ### ☠️ Starvation becomes a cut, not a gradient, through the copy loop
 
@@ -184,12 +197,69 @@ before the tag; no harness check reads alpha, so none noticed.
 A square dot lattice is the same lattice a quarter turn on, so 0° and 180° render
 identically and the sweep reported the control dead. It compares 0° with 45°.
 
+### Resolume's habits, found for v0.1.1
+
+Each was a real defect, and each has a check that fails on v0.1.0's code. Neither
+check has a `Perturb` bit: v0.1.0 is the negative control, and the numbers below are
+the old code against the new.
+
+**The constructor took 4–7 ms.** `diag::init()` ran `mkdir -p '<dir>'` through
+`std::system()` and wrote the build line, from the constructor: 7214 and 4424 µs on the
+process's first instance against a 1000 µs budget. A quote in the path ended the shell's
+quoting, so no folder and nothing ever logged. Arena 7.29 instantiates the next plugin
+while another thread deinitialises the last, and deletes the SDK's prototype
+mid-instantiateGL behind a slow constructor. **`diag::init()` now only turns logging
+on**: the folder (mkdir(2) one level at a time), the file and the build line wait for
+the first line logged, which is InitGL's. `--construct` (no GL): 18 and 7 µs, no
+folder after two constructors, and the first line makes it under a plain folder and
+one named `it's a "log" folder`: 6 of 6, where v0.1.0 failed 4. **A constructor-timing
+check must run in a fresh process**, because the first constructor is the expensive
+one: `--construct` re-runs the harness as a hidden `--construct-probe DIR`
+(`posix_spawn`), and `main()` handles that before anything else runs. It stays out of
+`--offline` (still `--laws --names`) because a 1 ms budget could flake on a shared CI
+runner. The one thing the constructor does that may touch the disk is
+`installBundled` (the presets), only inside Arena or Avenue, and its logger
+(`presetLog`) calls `diag::init` itself so the line is not lost.
+
+**The plugin handed the host back its own GL state, not the host's.** InitGL left the
+vertex array and array buffer at 0 (`FFGLScreenQuad::Initialise` clears both on the way
+out); a frame left the program, the active unit, units 0, 1 and 3, the vertex array and
+the read framebuffer as the plugin's, and `PassBuffer::Clear` left the clear colour at
+transparent black. And every pass replaces its target, so a host's additive blend added
+each pass to the last frame's buffer (the picture off by up to 238 levels), a scissor
+clipped the page (and could miss the 1×1 AE reading at the origin), and both faces
+culled drew nothing. **`HostGLState` (`GLState.h`) is the first object in InitGL and
+ProcessOpenGL**: it saves all of it, switches blend, depth, cull and scissor off for the
+passes, and puts it back on every return. `--glstate` hands InitGL and two frames a
+host with something bound on every unit, program, VAO, buffer and framebuffer the
+plugin uses, unit 3 active, its own clear colour and pixel-store alignment and a depth
+test, then in turn an additive blend, a scissor and both faces culled: 7 of 8 failed at
+both rasters on v0.1.0, 8 of 8 now, the picture the clean host's with a worst
+difference of 0. On a host that hands over FFGL's default state, as Resolume is
+expected to, nothing visible changes.
+
+**`PassBuffer::Ensure` binds on whatever unit the host left active.** Its scoped
+texture binding acts on the active unit, which was the host's (unit 3 in the test), and
+its exit cleared that unit's binding to 0. So `HostGLState` makes unit 0 active
+straight after taking the host's, before anything binds, and nothing reaches a unit
+beyond 0 and 1. Declare it before every `Scoped*`, so it is destroyed after them and has
+the last word.
+
+**Repeat draws need no guard here.** Resolume draws each instant several times
+(preview, output, thumbnails). There is no clock and nothing carries across frames, so
+every draw of a frame is byte-identical; checked for v0.1.1, along with no per-frame
+allocation, readback or recompile, and names unique and within 16 characters.
+
 ### Inherited from the fleet, and all still true here
 
 `ScopedFBOBinding` does not restore the viewport (the host's is captured first and
-restored before the composite, with the host's FBO bound explicitly); every
-`ffglex::Scoped*` clears to 0 on exit, so every `Ensure()` happens before anything
-binds a texture, and the pass loop uses raw binds it clears itself;
+restored before the composite, with the host's FBO bound explicitly; `HostGLState`
+also puts back the viewport and both framebuffers on the way out); every
+`ffglex::Scoped*` resets its binding to 0 on exit rather than restoring the previous
+one, so every `Ensure()` happens before anything binds a texture, and the pass loop
+uses raw binds it clears itself. From v0.1.1 those zeros are no longer what the host
+gets back: `HostGLState` restores the host's program, active unit, units 0 and 1, VAO
+and array buffer after them;
 `FFGLFBO::Release()` leaks the colour texture (`PassBuffer::Destroy()` deletes it
 first); `SetParamInfo` clamps a STANDARD default into 0..1 and `SetParamInfof` reads
 its default out of `params[]`; an option's range reads back 0..1 whatever its element
@@ -228,6 +298,8 @@ curve; GLSL 4.10 §8.2 allows 3 ulp) and one per defect (the drum's Gaussian).
 | `--skew` | a least-squares angle from per-column density centroids over the middle half | atan(1.5/span): a deviation bounded by ±½ px moves an LSQ slope by at most 1.5/span (0.5 · (n²/4)/(n³/12)) | 0.54° at 320 wide, 0.13° at 1280; the measured error was 0.2° and 0.03° |
 | `--ae` | the paper region and two patches against T(level / mix(1, B, s)) | (150 × 2 ulp × S + 3 × 2 ulp) / width + 4 ulp: B is a float mean of 144 samples, the division and the mix two more roundings, the exp three ulp, all through the curve's slope | none |
 | `--laws` | every control law at 21 points; the model's promises | 10⁻¹² relative; exact | none (no GL) |
+| `--glstate` (v0.1.1) | a dirtied host's state after InitGL and two frames, four variants (bindings and a depth test; plus an additive blend; a scissor; both faces culled); the picture against a clean host's | **exact**: every item as handed over, and a worst difference of 0, float for float | the picture is compared at the raster given; state restoration is API, not raster |
+| `--construct` (v0.1.1) | the process's first and second constructors, in a child process; the log folder; the first line | under 1000 µs (a third of the fastest `mkdir -p` through a shell the fleet measured), no folder made; the first line makes it, after the build line, under a plain and a quoted folder | none (no GL); must be the process's first `Toner` |
 
 Deliberately NOT relied on: `mix(a, b, 1) == b` (the checks that need the electrode
 fully in tolerate a rounding); exact cancellation in the charge at paper (the window's
@@ -303,7 +375,8 @@ the tree was clean before and after; the checks passed again on the rebuilt bina
 - **Off the page is paper**, not the black of an open lid.
 - **Zoom is 1 + 0.08(v − ½)**, exactly 1 at the middle.
 - **Generations 1..8**, a real integer; 8 is where 1080p is still inside a frame.
-- **No clock, no state across frames**, so no resize check; documented in CLAUDE.md.
+- **No clock, no state across frames**, so no resize check, and no repeat guard (a
+  repeat draw is byte-identical); documented in CLAUDE.md.
 - **`--fps` is accepted and does nothing**, so the fleet's video renderer can pass it.
 - **`--fail-render-at N`** is a harness-only hook so `verify.sh` can prove `--pipe`
   exits 1 on a failed render.
@@ -369,20 +442,47 @@ build, at 320×180 and 1280×720.
   scene as a line-and-solid drawing. None floods, none blanks. The two earlier
   defaults that did (above) were found this way.
 
+### Added for v0.1.1 (2026-11-29, same machine)
+
+`tools/verify.sh` green ("all checks passed"), the oxbow step included, against a
+fresh universal build: 3 offline checks (was 2), 8 rendered checks per raster (was 7),
+and the Arena presets step.
+
+- **Construct.** The process's first constructor 18 and 7 µs (v0.1.0: 7214 and
+  4424 µs), no log folder; the first line makes it through a plain path and one with a
+  quote and a space. 6 of 6 (v0.1.0: 4 of 6 failed).
+- **GL state.** InitGL and two frames under a dirtied host, in four variants, hand
+  every item back and draw the clean host's picture, worst difference 0, at both
+  rasters: 8 of 8 (v0.1.0: 7 of 8 failed at both, the picture off by up to 238 levels
+  under an additive blend).
+- **Everything above it** passes again unchanged; the benchmark is unchanged too
+  (10.5 ms at 1080p and 34.5 ms at 4K, Generations 8).
+- **Arena presets.** verify.sh's "Arena presets" step: the compiled-in XML is what
+  `presets/arena.json` says.
+- **In Arena 7.29 on macOS**, through its REST API: the plugin loaded, all six presets
+  are listed and each recalls exactly (`arena_presets.py check`), and each was drawn
+  there as a still on a test picture (`arena_presets.py shots`). None was checked
+  moving.
+
 ### Assumed, or not done
 
-- ☠️ **Never loaded into Resolume on macOS.** Everything was compiled, rendered and
-  measured offline against the real plugin class in a headless CGL context, plus an
-  `oxbow` load.
-- On Windows, in Resolume Arena 7.27.1 (win-lab, Mesa llvmpipe, no GPU, 2026-09-24): this release's DLL loads from Extra Effects, registers as `SW Toner` / `TO01` / effect, all 23 host controls match the declaration, it renders and Arena's log stays clean: 9 of the fleet gate's 9 checks, with all 18 controls moving the picture (four under a precondition: Screen and Screen Angle in Photo Mode, Circumference with Drum Marks up, Direction with Toner Supply down). Software rendering says nothing about a GPU or about speed.
+- ☠️ **In Resolume on macOS, only driven through REST.** v0.1.1's presets were checked
+  in Arena 7.29 (above); `HostGLState` and the quiet constructor are proven by the
+  harness against what Arena does, not watched in Arena. Everything else was compiled,
+  rendered and measured offline against the real plugin class in a headless CGL
+  context, plus an `oxbow` load.
+- On Windows, in Resolume Arena 7.27.1 (win-lab, Mesa llvmpipe, no GPU, 2026-09-24): v0.1.0's DLL loads from Extra Effects, registers as `SW Toner` / `TO01` / effect, all 23 host controls match the declaration, it renders and Arena's log stays clean: 9 of the fleet gate's 9 checks, with all 18 controls moving the picture (four under a precondition: Screen and Screen Angle in Photo Mode, Circumference with Drum Marks up, Direction with Toner Supply down). Software rendering says nothing about a GPU or about speed. v0.1.1 on Windows: WINDOWS_PENDING.
 - **Footage judged by eye**, not measured; eight clips, one frame each.
 - **Not verified at 4K**, only benchmarked there.
 - **Windows** is built by CI (the first run failed on MSVC: `M_PI` and a variable
   named `far`, both fixed before the tag).
 - **The fringe's off-axis shape** is not proven against the radial kernel anywhere;
   only its on-axis profile and the two-pixels-outside cleanliness are checked.
-- **No OpenFX port**, not required for 0.1.0. The browser demo's CPU half is a port
-  that only a reader checks; its one measurement is the single frame above.
+- **No OpenFX port**, not required for 0.1.0 or 0.1.1. The browser demo's CPU half is a
+  port that only a reader checks; its one measurement is the single frame above. The
+  Arena presets are Resolume's menu, not a control, so they are not ported: the page
+  keeps its own eight (some share a name with an Arena preset, not its values), and
+  `demo/plugin.js`'s comment that the plugin ships no factory presets is now stale.
 - **`StoatworksAbout.h` and `ATTRIBUTIONS.md` are generated** by the backend's
   `sync-about.py` and `sync-attributions.py`; do not hand-edit them.
 - **Nothing has been through a show.**
@@ -406,6 +506,54 @@ build, at 320×180 and 1280×720.
   choose? A fraction is the physical truth and the raster-independent one.
 - **A radial field kernel** (the true Poisson pair) is not separable; a 2-D
   convolution at radius 16 is 1089 taps and would need a coarser grid or an FFT.
+
+---
+
+## Arena-native presets (v0.1.1)
+
+Six presets in Resolume's own preset menu, written by the fleet kit
+(`~/Projects/infrastructure/stoatworks-backend/resolume-presets/`). Every one sets all
+fifteen look controls, Generations to Circumference. Ledger keyed `TO01`.
+
+| preset | what it sets apart from the defaults |
+| --- | --- |
+| Zine | Generations 6, Contrast 0.6, Bg Suppression 0.7, Optics 0.35, Skew 0.5, Drum Marks 0.4 |
+| Hollow Solids | Generations 4, Solid Fill 0.35, below the window's top (0.375 at the default Contrast), so solids hollow to rims. Tuned on a bright-on-black card, where 0.25 printed almost nothing |
+| Toner Low | Generations 4, Solid Fill 0.6, Toner Supply 0.65. Shows only on a dark, heavy page (Resolume's bright-on-black clips); barely on a light one |
+| Photocopied Photo | Photo Mode, Screen 0.5 (8 px), Paper Newsprint, Bg Suppression 0.9, Optics 0.3, Drum Marks 0.2 |
+| Goldenrod Flyer | Generations 5, Contrast 0.7, Bg Suppression 0.8, Optics 0.4, Zoom 0.55, Skew 0.6, Paper Goldenrod, Drum Marks 0.5, Circumference 0.4 (0.46 of the page) |
+| Clean Copy | Generations 1, Contrast 0.2, Optics 0.3, Skew 0.1, Solid Fill 1, Toner Supply 1, Paper Cream, Drum Marks 0.1 |
+
+Zine at Generations 6 costs about 8 ms a frame at 1080p.
+
+- **There is no Preset control, so every preset is Arena-only and
+  `presets/arena.json` is written by hand.** Edit it, then run
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`,
+  which writes `presets/arena/**.xml`. `cmake/ArenaPresets.cmake`
+  (`arena_presets_embed(toner_core … TO01)`) compiles that in, so commit both: the
+  build needs nothing but CMake. verify.sh's "Arena presets" step runs the kit's
+  `build . --check` and fails if the XML is stale; it is skipped loudly when the kit
+  is missing (`ARENA_PRESETS_KIT` overrides the path).
+- **Choices are written by option NAME** (Paper "Newsprint", "Goldenrod", "Cream"),
+  looked up in `presets/arena-schema.json`'s stored values, never by position.
+  Generations is written as the integer.
+- **`keep` (no preset touches them):** Direction (which way the page runs: framing,
+  not a look), Mix and Arena's Opacity. The About block is text and buttons: never
+  carried.
+- **Against a running Arena:** `arena_presets.py harvest <worktree>` re-reads the
+  control list into `presets/arena-schema.json` (redo it when a control changes);
+  `check` and `shots` need Arena restarted on the new build, because it reads the
+  preset folder once, at startup.
+- **The install:** the constructor calls `installBundled` once per process, only
+  inside Arena or Avenue. It replaces only a preset it wrote and the user hasn't
+  edited, and never deletes one, so a renamed or dropped preset stays on users'
+  disks: keep the names stable. `STOATWORKS_ARENA_PRESETS=off` stops it.
+  `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are vendored by the
+  kit's `sync.sh`: fix the master, never here.
+- Names are file names: Arena drops commas from a listed name, and the kit's
+  `build` refuses one.
+- In Arena 7.29 on macOS all six were listed, recalled exactly and drawn as stills,
+  never watched moving.
 
 ---
 
