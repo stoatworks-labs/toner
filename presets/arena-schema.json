@@ -1,0 +1,162 @@
+{
+  "SW Toner": {
+    "uid": "TO01",
+    "kind": "effect",
+    "harvested_from": "Arena 7.29.0",
+    "params": [
+      {
+        "name": "Opacity",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0,
+        "drywet": true
+      },
+      {
+        "name": "Generations",
+        "type": "range",
+        "min": 1.0,
+        "max": 8.0,
+        "default": 3.0
+      },
+      {
+        "name": "Contrast",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Bg Suppression",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.6000000238418579
+      },
+      {
+        "name": "Optics",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Zoom",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Skew",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.30000001192092896
+      },
+      {
+        "name": "Solid Fill",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Toner Supply",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.8500000238418579
+      },
+      {
+        "name": "Recovery",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Photo Mode",
+        "type": "bool",
+        "default": false
+      },
+      {
+        "name": "Screen",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.4000000059604645
+      },
+      {
+        "name": "Screen Angle",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.25
+      },
+      {
+        "name": "Paper",
+        "type": "choice",
+        "options": [
+          "White",
+          "Cream",
+          "Goldenrod",
+          "Pink",
+          "Blue",
+          "Green",
+          "Newsprint"
+        ],
+        "default": "White",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Drum Marks",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.30000001192092896
+      },
+      {
+        "name": "Circumference",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.25
+      },
+      {
+        "name": "Direction",
+        "type": "choice",
+        "options": [
+          "Down",
+          "Up",
+          "Right",
+          "Left"
+        ],
+        "default": "Down",
+        "values": [
+          0.0,
+          1.0,
+          2.0,
+          3.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Mix",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0
+      }
+    ]
+  }
+}

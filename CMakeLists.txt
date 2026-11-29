@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 
 project(Toner
-    VERSION 0.1.0
+    VERSION 0.1.1
     LANGUAGES CXX
 )
 
@@ -70,6 +70,7 @@ add_library(toner_core OBJECT
     source/StoatworksAboutParams.h
     source/Diag.h
     source/Diag.cpp
+    source/GLState.h
     source/Model.h
     source/Controls.h
     source/Controls.cpp
@@ -79,12 +80,21 @@ add_library(toner_core OBJECT
     source/Shaders.cpp
     source/Toner.h
     source/Toner.cpp
+    source/ArenaPresets.h
+    source/ArenaPresets.cpp
 )
 
 target_include_directories(toner_core PUBLIC source)
 target_link_libraries(toner_core PUBLIC ffgl::sdk)
 target_compile_definitions(toner_core PUBLIC TONER_VERSION="${PROJECT_VERSION}")
 set_target_properties(toner_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Arena-native presets (presets/arena/**.xml, built by arena_presets.py),
+# written into Resolume's preset folder on first load under a ledger keyed by
+# TO01. See source/ArenaPresets.h.
+# Anywhere but Resolume it writes nothing.
+include(cmake/ArenaPresets.cmake)
+arena_presets_embed(toner_core "${CMAKE_CURRENT_SOURCE_DIR}/presets/arena" TO01)
 
 find_package(Threads REQUIRED)
 target_link_libraries(toner_core PUBLIC Threads::Threads)

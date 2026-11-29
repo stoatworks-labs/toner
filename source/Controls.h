@@ -51,8 +51,8 @@ double OffsetFraction( float value );
 double SolidFill( float value );
 
 /// Toner Supply: the depletion per unit coverage over a whole page,
-/// 6 ( 1 - v )^2 -- six at 0, none at 1 (an unlimited supply), 0.54 at the
-/// default 0.7.
+/// 6 ( 1 - v )^2 -- six at 0, none at 1 (an unlimited supply), 0.135 at the
+/// default 0.85.
 double DepletionPerPage( float value );
 
 /// Recovery: the developer's recovery over a whole page, 6 v^2.

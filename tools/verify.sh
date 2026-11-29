@@ -20,6 +20,10 @@
 #                                 and the model's own promises
 #                   --names       nothing a host will silently truncate; the
 #                                 host reads SW Toner / TO01 / effect
+#                   --construct   the process's first constructor takes
+#                                 microseconds and touches no disk (Arena
+#                                 instantiates one plugin while another
+#                                 thread deinitialises the last)
 #   physics       every rendering check, at TWO rasters: 320x180, which is
 #                 what CI renders at, and 1280x720. Each is measured out of
 #                 the picture:
@@ -40,6 +44,10 @@
 #                                 patch lands where T( patch / paper ) says
 #                   --negative    every one of those FAILS on a perturbed
 #                                 copier
+#                   --glstate     InitGL and two frames leave a dirty host's
+#                                 GL state as found, and a host with blend,
+#                                 scissor or culling left on gets the clean
+#                                 host's picture
 #   pipe          the fleet's --pipe contract: whole frames only, a cue naming
 #                 no control refused, and exit 1 -- not a silent 0, not a
 #                 SIGPIPE 141 -- on a failed render or a closed stdout, the
@@ -120,7 +128,7 @@ else
 fi
 
 step "offline (no GL)"
-for check in laws names; do
+for check in laws names construct; do
 	if out=$("$TOTEST" --$check 2>&1); then
 		summary=$( printf '%s\n' "$out" | grep -v '^$' | grep -v 'checks,' | grep -v '^   ' | tail -1 )
 		pass "totest --$check: $summary"
@@ -132,7 +140,7 @@ done
 
 for size in 320x180 1280x720; do
 	step "physics at $size"
-	for check in fixedpoint fringe drum starvation skew ae negative; do
+	for check in fixedpoint fringe drum starvation skew ae negative glstate; do
 		if out=$("$TOTEST" --$check --size $size 2>&1); then
 			pass "totest --$check: $( printf '%s\n' "$out" | grep -v '^$' | grep -v 'checks,' | grep -v '(note' | tail -1 | sed 's/^ *//' )"
 		else
@@ -265,6 +273,22 @@ if [ "$(uname)" = "Darwin" ] && [ -d "$BUNDLE" ]; then
 	else
 		printf '   skipped: oxbow not built at %s\n' "$OXBOW"
 	fi
+fi
+
+# ---------------------------------------------------------------------------
+# Arena presets: the XML compiled into the plugin (presets/arena/**.xml) must be
+# what presets/arena.json says, built by the fleet kit in
+# stoatworks-backend/resolume-presets. The kit lives outside this repo, so a
+# machine without the backend checkout skips the check.
+# ---------------------------------------------------------------------------
+step "Arena presets"
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	pass "presets/arena/**.xml agrees with presets/arena.json"
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
 fi
 
 printf '\n'

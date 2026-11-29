@@ -24,6 +24,10 @@
 		                                grey patch lands where T( patch / paper )
 		                                says
 		totest --negative               every check above can FAIL
+		totest --glstate                the host's GL state as it was; a dirty
+		                                host gets the same picture
+		totest --construct              the process's first constructor takes
+		                                microseconds and touches no disk
 		totest --laws --names           the checks that need no GL
 		totest --bench                  the render cost
 		totest --dump-shaders DIR       the exact GLSL the plugin compiles
@@ -38,16 +42,25 @@
 */
 
 #include "Controls.h"
+#include "Diag.h"
 #include "Model.h"
 #include "Shaders.h"
 #include "Toner.h"
 
 #include <OpenGL/OpenGL.h>
 #include <OpenGL/gl3.h>
+#include <crt_externs.h>
+#include <dirent.h>
+#include <ftw.h>
+#include <mach-o/dyld.h>
+#include <spawn.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include <zlib.h>
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <csignal>
 #include <cstdarg>
@@ -1528,6 +1541,407 @@ std::vector< unsigned char > buildCard( int width, int height, int64_t frame )
 }
 
 //---------------------------------------------------------------------------
+// --glstate: the host's GL state, as it was; a dirty host, the same picture.
+//---------------------------------------------------------------------------
+GLuint makeProgram()
+{
+	const char* vs = "#version 410 core\nvoid main() { gl_Position = vec4( 0.0 ); }\n";
+	const char* fs = "#version 410 core\nout vec4 c;\nvoid main() { c = vec4( 1.0 ); }\n";
+	const GLuint v = glCreateShader( GL_VERTEX_SHADER ), f = glCreateShader( GL_FRAGMENT_SHADER );
+	glShaderSource( v, 1, &vs, nullptr );
+	glShaderSource( f, 1, &fs, nullptr );
+	glCompileShader( v );
+	glCompileShader( f );
+	const GLuint program = glCreateProgram();
+	glAttachShader( program, v );
+	glAttachShader( program, f );
+	glLinkProgram( program );
+	glDeleteShader( v );
+	glDeleteShader( f );
+	GLint linked = 0;
+	glGetProgramiv( program, GL_LINK_STATUS, &linked );
+	return linked ? program : 0;
+}
+
+/// Everything a host might keep across a plugin call that this plugin's
+/// calls could disturb: the fleet's list and then some.
+struct GLSnapshot
+{
+	GLint program = 0, activeTexture = 0, textures[ 4 ] = {}, vertexArray = 0, arrayBuffer = 0;
+	GLint drawFramebuffer = 0, readFramebuffer = 0, viewport[ 4 ] = {}, scissorBox[ 4 ] = {};
+	GLint packAlignment = 0, unpackAlignment = 0, cullMode = 0;
+	GLint blendSrcRGB = 0, blendDstRGB = 0, blendSrcAlpha = 0, blendDstAlpha = 0, blendEqRGB = 0, blendEqAlpha = 0;
+	GLfloat clearColour[ 4 ] = {};
+	GLboolean blend = 0, depthTest = 0, cullFace = 0, scissorTest = 0;
+
+	void Take()
+	{
+		glGetIntegerv( GL_CURRENT_PROGRAM, &program );
+		glGetIntegerv( GL_ACTIVE_TEXTURE, &activeTexture );
+		for( int u = 0; u < 4; ++u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &textures[ u ] );
+		}
+		glActiveTexture( static_cast< GLenum >( activeTexture ) );
+		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &vertexArray );
+		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &arrayBuffer );
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer );
+		glGetIntegerv( GL_VIEWPORT, viewport );
+		glGetIntegerv( GL_SCISSOR_BOX, scissorBox );
+		glGetIntegerv( GL_PACK_ALIGNMENT, &packAlignment );
+		glGetIntegerv( GL_UNPACK_ALIGNMENT, &unpackAlignment );
+		glGetIntegerv( GL_CULL_FACE_MODE, &cullMode );
+		glGetIntegerv( GL_BLEND_SRC_RGB, &blendSrcRGB );
+		glGetIntegerv( GL_BLEND_DST_RGB, &blendDstRGB );
+		glGetIntegerv( GL_BLEND_SRC_ALPHA, &blendSrcAlpha );
+		glGetIntegerv( GL_BLEND_DST_ALPHA, &blendDstAlpha );
+		glGetIntegerv( GL_BLEND_EQUATION_RGB, &blendEqRGB );
+		glGetIntegerv( GL_BLEND_EQUATION_ALPHA, &blendEqAlpha );
+		glGetFloatv( GL_COLOR_CLEAR_VALUE, clearColour );
+		blend       = glIsEnabled( GL_BLEND );
+		depthTest   = glIsEnabled( GL_DEPTH_TEST );
+		cullFace    = glIsEnabled( GL_CULL_FACE );
+		scissorTest = glIsEnabled( GL_SCISSOR_TEST );
+	}
+
+	/// The names of everything that differs.
+	std::string Diff( const GLSnapshot& o ) const
+	{
+		std::string out;
+		auto add = [ &out ]( bool same, const char* name ) {
+			if( !same )
+				out += std::string( out.empty() ? "" : ", " ) + name;
+		};
+		add( program == o.program, "program" );
+		add( activeTexture == o.activeTexture, "active unit" );
+		add( textures[ 0 ] == o.textures[ 0 ], "unit 0" );
+		add( textures[ 1 ] == o.textures[ 1 ], "unit 1" );
+		add( textures[ 2 ] == o.textures[ 2 ], "unit 2" );
+		add( textures[ 3 ] == o.textures[ 3 ], "unit 3" );
+		add( vertexArray == o.vertexArray, "vertex array" );
+		add( arrayBuffer == o.arrayBuffer, "array buffer" );
+		add( drawFramebuffer == o.drawFramebuffer, "draw framebuffer" );
+		add( readFramebuffer == o.readFramebuffer, "read framebuffer" );
+		add( std::equal( viewport, viewport + 4, o.viewport ), "viewport" );
+		add( std::equal( scissorBox, scissorBox + 4, o.scissorBox ), "scissor box" );
+		add( packAlignment == o.packAlignment, "pack alignment" );
+		add( unpackAlignment == o.unpackAlignment, "unpack alignment" );
+		add( cullMode == o.cullMode, "cull face mode" );
+		add( blendSrcRGB == o.blendSrcRGB && blendDstRGB == o.blendDstRGB && blendSrcAlpha == o.blendSrcAlpha && blendDstAlpha == o.blendDstAlpha,
+		     "blend function" );
+		add( blendEqRGB == o.blendEqRGB && blendEqAlpha == o.blendEqAlpha, "blend equation" );
+		add( std::equal( clearColour, clearColour + 4, o.clearColour ), "clear colour" );
+		add( blend == o.blend, "blend enable" );
+		add( depthTest == o.depthTest, "depth test enable" );
+		add( cullFace == o.cullFace, "cull enable" );
+		add( scissorTest == o.scissorTest, "scissor enable" );
+		return out;
+	}
+};
+
+/// A host that is not in the FFGL default state: something bound everywhere
+/// the plugin binds, unit 3 active, and the capabilities that would change a
+/// draw left on.
+struct DirtyHost
+{
+	GLuint program = 0, textures[ 4 ] = {}, vertexArray = 0, arrayBuffer = 0, readFbo = 0, readTexture = 0;
+
+	DirtyHost()
+	{
+		program = makeProgram();
+		for( GLuint& t : textures )
+			t = makeTexture( 4, 4, GL_RGBA8, GL_UNSIGNED_BYTE, nullptr );
+		glGenVertexArrays( 1, &vertexArray );
+		glGenBuffers( 1, &arrayBuffer );
+		readTexture = makeTexture( 4, 4, GL_RGBA8, GL_UNSIGNED_BYTE, nullptr );
+		readFbo     = makeFramebuffer( readTexture );
+		glBindFramebuffer( GL_FRAMEBUFFER, 0 );
+	}
+
+	~DirtyHost()
+	{
+		glDeleteFramebuffers( 1, &readFbo );
+		glDeleteTextures( 1, &readTexture );
+		glDeleteBuffers( 1, &arrayBuffer );
+		glDeleteVertexArrays( 1, &vertexArray );
+		glDeleteTextures( 4, textures );
+		glDeleteProgram( program );
+	}
+
+	void Apply( GLuint drawFbo, int W, int H, bool withBlend, bool withScissor, bool withCull ) const
+	{
+		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, drawFbo );
+		glBindFramebuffer( GL_READ_FRAMEBUFFER, readFbo );
+		glViewport( 0, 0, W, H );
+		glUseProgram( program );
+		for( int u = 0; u < 4; ++u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glBindTexture( GL_TEXTURE_2D, textures[ u ] );
+		}
+		glActiveTexture( GL_TEXTURE3 );
+		glBindVertexArray( vertexArray );
+		glBindBuffer( GL_ARRAY_BUFFER, arrayBuffer );
+		glClearColor( 0.1f, 0.2f, 0.3f, 0.4f );
+		glPixelStorei( GL_PACK_ALIGNMENT, 2 );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 8 );
+		glBlendFuncSeparate( GL_ONE, GL_ONE, GL_ZERO, GL_ONE );
+		glBlendEquationSeparate( GL_FUNC_ADD, GL_MAX );
+		glScissor( 0, 0, W / 2, H / 2 );
+		glCullFace( GL_FRONT_AND_BACK );
+		glEnable( GL_DEPTH_TEST );
+		if( withBlend )
+			glEnable( GL_BLEND );
+		if( withScissor )
+			glEnable( GL_SCISSOR_TEST );
+		if( withCull )
+			glEnable( GL_CULL_FACE );
+	}
+
+	/// Back to the default state, so the harness's own read-back is clean.
+	static void Clean()
+	{
+		glDisable( GL_BLEND );
+		glDisable( GL_SCISSOR_TEST );
+		glDisable( GL_CULL_FACE );
+		glDisable( GL_DEPTH_TEST );
+		glCullFace( GL_BACK );
+		glBlendFuncSeparate( GL_ONE, GL_ZERO, GL_ONE, GL_ZERO );
+		glBlendEquationSeparate( GL_FUNC_ADD, GL_FUNC_ADD );
+		glUseProgram( 0 );
+		for( int u = 3; u >= 0; --u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glBindTexture( GL_TEXTURE_2D, 0 );
+		}
+		glBindVertexArray( 0 );
+		glBindBuffer( GL_ARRAY_BUFFER, 0 );
+		glBindFramebuffer( GL_FRAMEBUFFER, 0 );
+		glPixelStorei( GL_PACK_ALIGNMENT, 4 );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
+	}
+};
+
+/// Upload a frame and clear the target as the harness always does, then
+/// hand the plugin a dirty host and note what it changed.
+bool dirtyFrame( Session& s, const DirtyHost& host, const std::vector< unsigned char >& card, bool blend, bool scissor, bool cull,
+                 std::string& changed )
+{
+	const std::vector< unsigned char > flipped = flipRows( card, s.width, s.height );
+	glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
+	glBindTexture( GL_TEXTURE_2D, s.sourceTexture );
+	glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, s.width, s.height, GL_RGBA, GL_UNSIGNED_BYTE, flipped.data() );
+	glBindTexture( GL_TEXTURE_2D, 0 );
+	glBindFramebuffer( GL_FRAMEBUFFER, s.outputFBO );
+	glViewport( 0, 0, s.width, s.height );
+	glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+	glClear( GL_COLOR_BUFFER_BIT );
+
+	host.Apply( s.outputFBO, s.width, s.height, blend, scissor, cull );
+	GLSnapshot before, after;
+	before.Take();
+	const bool ok = s.plugin.ProcessOpenGL( &s.process ) == FF_SUCCESS;
+	after.Take();
+	const std::string diff = before.Diff( after );
+	if( !diff.empty() )
+		changed += std::string( changed.empty() ? "" : "; " ) + "ProcessOpenGL: " + diff;
+	DirtyHost::Clean();
+	return ok;
+}
+
+/// FFGL says a host hands its context over in a default state, and the
+/// plugin should hand it back the same way; a host that keeps something
+/// bound across a plugin call expects to find it. So: a host with something
+/// bound on every unit, program, VAO, buffer and framebuffer the plugin
+/// uses, unit 3 active, its own clear colour and pixel-store alignment, and
+/// in turn an additive blend, a scissor and both faces culled. After
+/// InitGL and after two frames (the first allocates the buffers and clears
+/// them) every piece of state is as the host left it, and the picture is
+/// the one a clean host gets, float for float.
+int runGLState( int W, int H )
+{
+	std::printf( "== glstate at %dx%d: the host's GL state as it was; a dirty host gets the same picture\n", W, H );
+	int failed = 0;
+	const std::vector< unsigned char > card[ 2 ] = { buildCard( W, H, 0 ), buildCard( W, H, 7 ) };
+
+	//The clean host's pictures, at the shipped defaults.
+	std::vector< float > clean[ 2 ];
+	{
+		Session s;
+		if( !s.begin( W, H ) )
+			return report( false, false, "a clean session would not start" );
+		for( int f = 0; f < 2; ++f )
+		{
+			if( !s.render( card[ f ] ) )
+				return report( false, false, "a clean frame would not render" );
+			clean[ f ] = s.readBackFloat();
+		}
+		s.end();
+	}
+
+	struct Variant
+	{
+		const char* what;
+		bool blend, scissor, cull;
+	};
+	const Variant variants[] = {
+		{ "bindings everywhere and a depth test", false, false, false },
+		{ "an additive blend left on", true, false, false },
+		{ "a scissor on the bottom-left quarter", false, true, false },
+		{ "both faces culled", false, false, true },
+	};
+	DirtyHost host;
+	for( const Variant& v : variants )
+	{
+		Session s;
+		s.width  = W;
+		s.height = H;
+		std::string changed;
+
+		host.Apply( 0, W, H, v.blend, v.scissor, v.cull );
+		GLSnapshot before, after;
+		before.Take();
+		FFGLViewportStruct viewport = {};
+		viewport.width              = static_cast< FFUInt32 >( W );
+		viewport.height             = static_cast< FFUInt32 >( H );
+		const bool initialised      = s.plugin.InitGL( &viewport ) == FF_SUCCESS;
+		after.Take();
+		const std::string diff = before.Diff( after );
+		if( !diff.empty() )
+			changed = "InitGL: " + diff;
+		DirtyHost::Clean();
+		if( !initialised )
+		{
+			failed += report( false, false, "%s: InitGL failed", v.what );
+			continue;
+		}
+		s.makeTargets();
+
+		double worst  = 0.0;
+		bool rendered = true;
+		for( int f = 0; f < 2 && rendered; ++f )
+		{
+			rendered = dirtyFrame( s, host, card[ f ], v.blend, v.scissor, v.cull, changed );
+			const std::vector< float > got = s.readBackFloat();
+			for( size_t i = 0; i < got.size(); ++i )
+				worst = std::max( worst, std::fabs( static_cast< double >( got[ i ] ) - clean[ f ][ i ] ) );
+		}
+		s.end();
+
+		failed += report( rendered && changed.empty(), false, "%s: InitGL and two frames leave the host's state as found%s%s", v.what,
+		                  changed.empty() ? "" : " -- changed: ", changed.c_str() );
+		failed += report( rendered && worst == 0.0, false, "%s: both frames are the clean host's, float for float (worst difference %.3g)", v.what, worst );
+	}
+	return failed;
+}
+
+//---------------------------------------------------------------------------
+// --construct: the first constructor takes microseconds and touches no disk.
+//---------------------------------------------------------------------------
+/// The child half: one process, so this constructor is the process's first.
+int runConstructProbe( const std::string& dir )
+{
+	setenv( "TONER_LOG_DIR", dir.c_str(), 1 );
+	struct stat st {};
+	double firstUs = 0.0, secondUs = 0.0;
+	bool folderAfter = false;
+	{
+		const auto t0 = std::chrono::steady_clock::now();
+		Toner first;
+		const auto t1 = std::chrono::steady_clock::now();
+		Toner second;
+		const auto t2 = std::chrono::steady_clock::now();
+		firstUs     = std::chrono::duration< double, std::micro >( t1 - t0 ).count();
+		secondUs    = std::chrono::duration< double, std::micro >( t2 - t1 ).count();
+		folderAfter = stat( dir.c_str(), &st ) == 0;
+	}
+	const char* line = "construct probe: the first line";
+	tonerfx::diag::info( line );
+	bool logged = false;
+	if( DIR* d = opendir( dir.c_str() ) )
+	{
+		while( dirent* entry = readdir( d ) )
+		{
+			if( entry->d_name[ 0 ] == '.' )
+				continue;
+			std::ifstream file( dir + "/" + entry->d_name );
+			const std::string text( ( std::istreambuf_iterator< char >( file ) ), std::istreambuf_iterator< char >() );
+			const size_t build = text.find( "plugin loaded" ), mine = text.find( line );
+			logged = logged || ( build != std::string::npos && mine != std::string::npos && build < mine );
+		}
+		closedir( d );
+	}
+	std::printf( "first_us %.1f\nsecond_us %.1f\nfolder_after_construct %d\nlogged %d\n", firstUs, secondUs, folderAfter ? 1 : 0, logged ? 1 : 0 );
+	return 0;
+}
+
+int removeEntry( const char* path, const struct stat*, int, struct FTW* )
+{
+	return remove( path );
+}
+
+/// Arena 7.29 deinitialises one plugin on another thread while it
+/// instantiates the next, and the SDK's prototype is deleted mid-instantiateGL
+/// behind a slow constructor. So the process's FIRST constructor -- the one
+/// that used to run `mkdir -p` through a shell and write the build line --
+/// must take microseconds and touch no disk; the folder waits for the first
+/// line logged. Run in a child process, so that constructor really is the
+/// first, against a plain folder and one whose name a shell would have to
+/// quote.
+int runConstruct()
+{
+	std::printf( "== construct: the first constructor takes microseconds and touches no disk (no GL)\n" );
+	constexpr double kBudgetUs = 1000.0;//a third of the fastest `mkdir -p` through a shell the fleet measured
+	int failed = 0;
+	char self[ PATH_MAX ];
+	uint32_t length = sizeof( self );
+	if( _NSGetExecutablePath( self, &length ) != 0 )
+		return report( false, false, "could not find this executable" );
+	const char* tmp  = std::getenv( "TMPDIR" );
+	std::string base = std::string( tmp && *tmp ? tmp : "/tmp" ) + "/totest-construct-XXXXXX";
+	if( mkdtemp( &base[ 0 ] ) == nullptr )
+		return report( false, false, "could not make a scratch folder" );
+	for( const char* name : { "logs", "it's a \"log\" folder" } )
+	{
+		const std::string dir = base + "/" + name + "/toner";
+		int out[ 2 ];
+		if( pipe( out ) != 0 )
+			return report( false, false, "could not make a pipe" );
+		posix_spawn_file_actions_t actions;
+		posix_spawn_file_actions_init( &actions );
+		posix_spawn_file_actions_adddup2( &actions, out[ 1 ], STDOUT_FILENO );
+		posix_spawn_file_actions_addclose( &actions, out[ 0 ] );
+		std::string arg   = "--construct-probe";
+		char* argv[]      = { self, &arg[ 0 ], const_cast< char* >( dir.c_str() ), nullptr };
+		pid_t pid         = 0;
+		const int spawned = posix_spawn( &pid, self, &actions, nullptr, argv, *_NSGetEnviron() );
+		posix_spawn_file_actions_destroy( &actions );
+		close( out[ 1 ] );
+		std::string text;
+		char buffer[ 256 ];
+		ssize_t got = 0;
+		while( spawned == 0 && ( got = read( out[ 0 ], buffer, sizeof( buffer ) ) ) > 0 )
+			text.append( buffer, static_cast< size_t >( got ) );
+		close( out[ 0 ] );
+		int status = 0;
+		if( spawned == 0 )
+			waitpid( pid, &status, 0 );
+		double firstUs = -1.0, secondUs = -1.0;
+		int folder = -1, logged = -1;
+		std::sscanf( text.c_str(), "first_us %lf\nsecond_us %lf\nfolder_after_construct %d\nlogged %d", &firstUs, &secondUs, &folder, &logged );
+		const bool ran = spawned == 0 && WIFEXITED( status ) && WEXITSTATUS( status ) == 0 && logged >= 0;
+		failed += report( ran && firstUs >= 0.0 && firstUs < kBudgetUs, false,
+		                  "'%s': the process's first constructor took %.0f us, the next %.0f us (budget %.0f us)", name, firstUs, secondUs, kBudgetUs );
+		failed += report( ran && folder == 0, false, "'%s': the log folder is %s after two constructors", name, folder == 1 ? "MADE" : "not made" );
+		failed += report( ran && logged == 1, false, "'%s': the first line logged made it, after the build line (%s)", name, logged == 1 ? "yes" : "NO" );
+	}
+	nftw( base.c_str(), removeEntry, 16, FTW_DEPTH | FTW_PHYS );
+	return failed;
+}
+
+//---------------------------------------------------------------------------
 // --bench
 //---------------------------------------------------------------------------
 double benchAt( const std::vector< std::string >& settings, int width, int height, int frames )
@@ -1710,11 +2124,13 @@ void usage()
 		"  --skew              after n generations a line has turned by the sum of the per-generation skews\n"
 		"  --ae                grey paper comes out white; a grey patch lands at T( patch / paper )\n"
 		"  --negative          every check above can fail\n"
+		"  --glstate           InitGL and two frames leave a dirty host's GL state as found, and draw what a clean host gets\n"
 		"  --perturb BITS      run the checks verbosely against a perturbed copier (bits in Model.h)\n"
 		"\n"
 		"  checks that need no GL:\n"
 		"  --laws              every control law against its statement; the model's promises\n"
 		"  --names             nothing the host will silently truncate; the host reads SW Toner / TO01\n"
+		"  --construct         the process's first constructor takes microseconds and touches no disk\n"
 		"  --offline           both; says loudly what it skipped. For CI.\n"
 		"  --allow-no-gl       with the rendering checks: SKIP loudly, not FAIL, when no GL 4.1 context exists\n"
 		"\n"
@@ -1744,8 +2160,12 @@ int main( int argc, char** argv )
 	std::vector< std::string > settings;
 	std::vector< std::string > checks;
 
-	const std::set< std::string > rendered = { "--fixedpoint", "--fringe", "--drum", "--starvation", "--skew", "--ae", "--negative" };
-	const std::set< std::string > offline  = { "--laws", "--names" };
+	const std::set< std::string > rendered = { "--fixedpoint", "--fringe", "--drum", "--starvation", "--skew", "--ae", "--negative", "--glstate" };
+	const std::set< std::string > offline  = { "--laws", "--names", "--construct" };
+
+	//--construct's child: nothing may run before its constructor.
+	if( argc == 3 && std::string( argv[ 1 ] ) == "--construct-probe" )
+		return runConstructProbe( argv[ 2 ] );
 
 	for( int i = 1; i < argc; ++i )
 	{
@@ -1838,6 +2258,8 @@ int main( int argc, char** argv )
 				runLaws();
 			else if( check == "--names" )
 				runNames();
+			else if( check == "--construct" )
+				runConstruct();
 			else
 			{
 				needGL = true;
@@ -1847,10 +2269,10 @@ int main( int argc, char** argv )
 			std::printf( "\n" );
 		}
 		if( offlineRan && !needGL )
-			std::printf( "   OFFLINE: --fixedpoint, --fringe, --drum, --starvation, --skew, --ae and their\n"
-			             "   negative controls were NOT run. Nothing here drew a pixel through a GL driver;\n"
-			             "   the shaders were not exercised, only (in CI) compiled by glslc. The laws have\n"
-			             "   no negative control of their own.\n\n" );
+			std::printf( "   OFFLINE: --fixedpoint, --fringe, --drum, --starvation, --skew, --ae, their\n"
+			             "   negative controls and --glstate were NOT run. Nothing here drew a pixel\n"
+			             "   through a GL driver; the shaders were not exercised, only (in CI) compiled\n"
+			             "   by glslc. The laws have no negative control of their own.\n\n" );
 
 		if( needGL )
 		{
@@ -1881,6 +2303,8 @@ int main( int argc, char** argv )
 						runAE( width, height, perturb );
 					else if( check == "--negative" )
 						runNegative( width, height );
+					else if( check == "--glstate" )
+						runGLState( width, height );
 					else
 						continue;
 					std::printf( "\n" );

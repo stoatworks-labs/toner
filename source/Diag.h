@@ -33,14 +33,17 @@
 namespace tonerfx::diag
 {
 
-/// Open the log file and record the plugin build, once per process.
+/// Turn logging on. Touches no disk: the folder, the file and the build line
+/// wait for the first line logged (the constructor calls this, and a
+/// constructor must take microseconds).
 void init();
 
 void info( const std::string& message );
 void warn( const std::string& message );
 void error( const std::string& message );
 
-/// Full path of the log file, for the README to point at.
+/// Full path of the log file, for the README to point at; empty until the
+/// first line is logged.
 std::string logPath();
 
 } // namespace tonerfx::diag

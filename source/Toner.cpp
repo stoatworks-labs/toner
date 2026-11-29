@@ -1,7 +1,10 @@
 #include "Toner.h"
 
+#include "ArenaPresets.h"
+
 #include "Controls.h"
 #include "Diag.h"
+#include "GLState.h"
 #include "Model.h"
 #include "Shaders.h"
 
@@ -81,6 +84,18 @@ void unbindTextures( int count )
 } // namespace
 
 //---------------------------------------------------------------------------
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	tonerfx::diag::init();
+	tonerfx::diag::info( message );
+}
+} // namespace
+
 Toner::Toner()
 {
 	SetMinInputs( 1 );
@@ -167,11 +182,19 @@ Toner::Toner()
 
 	FFGLLog::LogToHost( "Created Toner effect" );
 	diag::init();
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 //---------------------------------------------------------------------------
 FFResult Toner::InitGL( const FFGLViewportStruct* vp )
 {
+	//FFGLScreenQuad::Initialise clears the VAO and GL_ARRAY_BUFFER to 0 on its
+	//way out; the host's are put back.
+	HostGLState hostState;
+
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer=" + glStringOrUnknown( GL_RENDERER )
 	            + " version=" + glStringOrUnknown( GL_VERSION ) );
 
@@ -227,6 +250,10 @@ FFResult Toner::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	const FFGLTextureStruct& picture = *pGL->inputTextures[ 0 ];
 	if( picture.Width == 0 || picture.Height == 0 )
 		return FF_FAIL;
+
+	//The host's GL state, put back on every way out; blend, depth, cull and
+	//scissor off while the passes draw. First, so it outlives every Scoped*.
+	HostGLState hostState;
 
 	//The host's viewport, before anything of ours changes it:
 	//ScopedFBOBinding restores the framebuffer binding and only that.

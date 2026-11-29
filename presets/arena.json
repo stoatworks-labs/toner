@@ -1,0 +1,133 @@
+{
+  "SW Toner": {
+    "kind": "effect",
+    "uid": "TO01",
+    "keep": [
+      "Direction",
+      "Mix",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Zine",
+        "params": {
+          "Generations": 6,
+          "Contrast": 0.6,
+          "Bg Suppression": 0.7,
+          "Optics": 0.35,
+          "Zoom": 0.5,
+          "Skew": 0.5,
+          "Solid Fill": 0.5,
+          "Toner Supply": 0.85,
+          "Recovery": 0.5,
+          "Photo Mode": false,
+          "Screen": 0.4,
+          "Screen Angle": 0.25,
+          "Paper": "White",
+          "Drum Marks": 0.4,
+          "Circumference": 0.25
+        }
+      },
+      {
+        "name": "Hollow Solids",
+        "params": {
+          "Generations": 4,
+          "Contrast": 0.5,
+          "Bg Suppression": 0.6,
+          "Optics": 0.5,
+          "Zoom": 0.5,
+          "Skew": 0.3,
+          "Solid Fill": 0.35,
+          "Toner Supply": 0.85,
+          "Recovery": 0.5,
+          "Photo Mode": false,
+          "Screen": 0.4,
+          "Screen Angle": 0.25,
+          "Paper": "White",
+          "Drum Marks": 0.3,
+          "Circumference": 0.25
+        }
+      },
+      {
+        "name": "Toner Low",
+        "params": {
+          "Generations": 4,
+          "Contrast": 0.5,
+          "Bg Suppression": 0.6,
+          "Optics": 0.5,
+          "Zoom": 0.5,
+          "Skew": 0.3,
+          "Solid Fill": 0.6,
+          "Toner Supply": 0.65,
+          "Recovery": 0.5,
+          "Photo Mode": false,
+          "Screen": 0.4,
+          "Screen Angle": 0.25,
+          "Paper": "White",
+          "Drum Marks": 0.3,
+          "Circumference": 0.25
+        }
+      },
+      {
+        "name": "Photocopied Photo",
+        "params": {
+          "Generations": 3,
+          "Contrast": 0.5,
+          "Bg Suppression": 0.9,
+          "Optics": 0.3,
+          "Zoom": 0.5,
+          "Skew": 0.3,
+          "Solid Fill": 0.5,
+          "Toner Supply": 0.85,
+          "Recovery": 0.5,
+          "Photo Mode": true,
+          "Screen": 0.5,
+          "Screen Angle": 0.25,
+          "Paper": "Newsprint",
+          "Drum Marks": 0.2,
+          "Circumference": 0.25
+        }
+      },
+      {
+        "name": "Goldenrod Flyer",
+        "params": {
+          "Generations": 5,
+          "Contrast": 0.7,
+          "Bg Suppression": 0.8,
+          "Optics": 0.4,
+          "Zoom": 0.55,
+          "Skew": 0.6,
+          "Solid Fill": 0.5,
+          "Toner Supply": 0.85,
+          "Recovery": 0.5,
+          "Photo Mode": false,
+          "Screen": 0.4,
+          "Screen Angle": 0.25,
+          "Paper": "Goldenrod",
+          "Drum Marks": 0.5,
+          "Circumference": 0.4
+        }
+      },
+      {
+        "name": "Clean Copy",
+        "params": {
+          "Generations": 1,
+          "Contrast": 0.2,
+          "Bg Suppression": 0.6,
+          "Optics": 0.3,
+          "Zoom": 0.5,
+          "Skew": 0.1,
+          "Solid Fill": 1,
+          "Toner Supply": 1,
+          "Recovery": 0.5,
+          "Photo Mode": false,
+          "Screen": 0.4,
+          "Screen Angle": 0.25,
+          "Paper": "Cream",
+          "Drum Marks": 0.1,
+          "Circumference": 0.25
+        }
+      }
+    ]
+  }
+}
