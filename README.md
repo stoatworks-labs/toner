@@ -154,7 +154,8 @@ fleet's templates in one session. v0.1.1 adds the presets above, and:
 
 - Adding Toner no longer starts a shell command when it loads. That took 4 to 7 ms, long
   enough to race Arena setting up the next effect; creating it now takes microseconds (7 to
-  18 µs in the test harness) and touches no disk. The log folder appears when the first line
+  18 µs in the test harness) and runs no shell; inside Resolume the first one also installs
+  the bundled presets. The log folder appears when the first line
   is written, and on a Mac whose home folder name contains an apostrophe, the log is now
   written at all.
 - It hands Resolume's graphics state back exactly as it found it, and draws correctly even
