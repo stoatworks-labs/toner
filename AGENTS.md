@@ -23,7 +23,7 @@ and the GL-less CI; rosette for the halftone's spot-function thinking; tinsel fo
 **v0.1.1** adds Arena-native presets (six, below) and the fixes under "Resolume's
 habits, found for v0.1.1" in the traps: a constructor that no longer runs a shell, and
 `HostGLState`. Nothing in the picture changed. On macOS Resolume has only driven it
-through its REST API (the presets); v0.1.1 on Windows: WINDOWS_PENDING.
+through its REST API (the presets); v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 
 ---
 
@@ -471,7 +471,7 @@ and the Arena presets step.
   harness against what Arena does, not watched in Arena. Everything else was compiled,
   rendered and measured offline against the real plugin class in a headless CGL
   context, plus an `oxbow` load.
-- On Windows, in Resolume Arena 7.27.1 (win-lab, Mesa llvmpipe, no GPU, 2026-09-24): v0.1.0's DLL loads from Extra Effects, registers as `SW Toner` / `TO01` / effect, all 23 host controls match the declaration, it renders and Arena's log stays clean: 9 of the fleet gate's 9 checks, with all 18 controls moving the picture (four under a precondition: Screen and Screen Angle in Photo Mode, Circumference with Drum Marks up, Direction with Toner Supply down). Software rendering says nothing about a GPU or about speed. v0.1.1 on Windows: WINDOWS_PENDING.
+- On Windows, in Resolume Arena 7.27.1 (win-lab, Mesa llvmpipe, no GPU, 2026-09-24): v0.1.0's DLL loads from Extra Effects, registers as `SW Toner` / `TO01` / effect, all 23 host controls match the declaration, it renders and Arena's log stays clean: 9 of the fleet gate's 9 checks, with all 18 controls moving the picture (four under a precondition: Screen and Screen Angle in Photo Mode, Circumference with Drum Marks up, Direction with Toner Supply down). Software rendering says nothing about a GPU or about speed. v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - **Footage judged by eye**, not measured; eight clips, one frame each.
 - **Not verified at 4K**, only benchmarked there.
 - **Windows** is built by CI (the first run failed on MSVC: `M_PI` and a variable

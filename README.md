@@ -10,7 +10,7 @@
 > stills on a test picture, never watched moving. On macOS it's also loaded by
 > [oxbow](https://github.com/stoatworks-labs/oxbow), which is a real FFGL host but isn't
 > Resolume. On Windows v0.1.0 has run in Resolume Arena 7.27.1, on software rendering.
-> v0.1.1 on Windows: WINDOWS_PENDING. The numbers are under [Status](#status).
+> v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none. The numbers are under [Status](#status).
 
 A photocopier, and a copy of a copy of a copy, as an FFGL effect for
 [Resolume](https://resolume.com) Arena and Avenue. It's the look of a gig flyer that's been
@@ -219,7 +219,7 @@ host controls match the declaration, it renders, and Arena's log stays clean. Th
 the fleet gate's 9 checks, with all 18 controls moving the picture (the plugin's 17 and
 Resolume's own Opacity), four of them under a precondition (Screen and Screen Angle in Photo
 Mode, Circumference with Drum Marks up, Direction with Toner Supply down). Software
-rendering says nothing about a GPU or about speed. v0.1.1 on Windows: WINDOWS_PENDING.
+rendering says nothing about a GPU or about speed. v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 
 Footage has only been seen by eye, through `--pipe`, for the project video. Resolume's
 bundled demo clips are bright shapes on black, and the copier reads black as toner, so at the

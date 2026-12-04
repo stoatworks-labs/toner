@@ -36,7 +36,7 @@ develop, and every hollow is where it isn't.*
 > only driven v0.1.1 through Arena's REST API: it loads in Arena 7.29, and its six presets are
 > listed, each recalls exactly, and each was drawn there as a still on a test picture, never
 > watched moving. The fleet's own test host, `oxbow`, has run it for 120 frames.
-> On Windows, in Resolume Arena 7.27.1 (win-lab, Mesa llvmpipe, no GPU, 2026-09-24): a build of v0.1.0 loads from Extra Effects, registers as `SW Toner` / `TO01` / effect, all 23 host controls match the declaration, it renders and Arena's log stays clean: 9 of the fleet gate's 9 checks, with all 18 controls moving the picture (the plugin's 17 and Resolume's own Opacity), four of them under a precondition (Screen and Screen Angle in Photo Mode, Circumference with Drum Marks up, Direction with Toner Supply down). Software rendering says nothing about a GPU or about speed. v0.1.1 on Windows: WINDOWS_PENDING.
+> On Windows, in Resolume Arena 7.27.1 (win-lab, Mesa llvmpipe, no GPU, 2026-09-24): a build of v0.1.0 loads from Extra Effects, registers as `SW Toner` / `TO01` / effect, all 23 host controls match the declaration, it renders and Arena's log stays clean: 9 of the fleet gate's 9 checks, with all 18 controls moving the picture (the plugin's 17 and Resolume's own Opacity), four of them under a precondition (Screen and Screen Angle in Photo Mode, Circumference with Drum Marks up, Direction with Toner Supply down). Software rendering says nothing about a GPU or about speed. v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 > Try it on a spare layer before you put it in a show.
 >
 > This codebase was created with AI assistance, directed and reviewed by a human author.
@@ -379,7 +379,7 @@ macOS an apostrophe in your home folder's name no longer stops the log being wri
   has watched it moving in Arena's window. Whether eight generations at 1080p leave the
   composition room for anything else is untested. The v0.1.1 fixes are proven by the harness,
   not in Resolume. On Windows, see the note at the top of this guide.
-  v0.1.1 on Windows: WINDOWS_PENDING.
+  v0.1.1 on Windows: Arena 7.27.1 on win-lab (Mesa llvmpipe) loaded it with every control as declared and listed and recalled all 6 presets exactly; the gate passed 9 checks and failed none.
 - **The field is a separable product of strip closed forms**, not the radial field of a point
   charge. It's exact for infinite strips and at the centre of any rectangle; off-axis near a
   small mark its shape differs from the radial one, and at a larger gap it once put a ring of
