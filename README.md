@@ -37,15 +37,15 @@ Resolume.*
 
 ## Download
 
-**[v0.1.0](https://github.com/stoatworks-labs/toner/releases/tag/v0.1.0)** — prebuilt for macOS and Windows. Pick your platform:
+**[v0.1.1](https://github.com/stoatworks-labs/toner/releases/tag/v0.1.1)** — prebuilt for macOS and Windows. Pick your platform:
 
 <details>
 <summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| Universal (Apple Silicon + Intel) · .dmg disk image | [`toner-0.1.0-macos-universal.dmg`](https://github.com/stoatworks-labs/toner/releases/download/v0.1.0/toner-0.1.0-macos-universal.dmg) | 210 KB |
-| Universal (Apple Silicon + Intel) · .zip archive | [`toner-macos-universal.zip`](https://github.com/stoatworks-labs/toner/releases/latest/download/toner-macos-universal.zip) | 172 KB |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`toner-0.1.1-macos-universal.dmg`](https://github.com/stoatworks-labs/toner/releases/download/v0.1.1/toner-0.1.1-macos-universal.dmg) | 255 KB |
+| Universal (Apple Silicon + Intel) · .zip archive | [`toner-macos-universal.zip`](https://github.com/stoatworks-labs/toner/releases/latest/download/toner-macos-universal.zip) | 210 KB |
 
 </details>
 
@@ -54,8 +54,8 @@ Resolume.*
 
 | Build | Download | Size |
 | --- | --- | --- |
-| x64 · .exe installer | [`toner-0.1.0-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/toner/releases/download/v0.1.0/toner-0.1.0-windows-x86_64-setup.exe) | 219 KB |
-| x64 · .zip archive | [`toner-windows-x86_64.zip`](https://github.com/stoatworks-labs/toner/releases/latest/download/toner-windows-x86_64.zip) | 111 KB |
+| x64 · .exe installer | [`toner-0.1.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/toner/releases/download/v0.1.1/toner-0.1.1-windows-x86_64-setup.exe) | 264 KB |
+| x64 · .zip archive | [`toner-windows-x86_64.zip`](https://github.com/stoatworks-labs/toner/releases/latest/download/toner-windows-x86_64.zip) | 137 KB |
 
 </details>
 
